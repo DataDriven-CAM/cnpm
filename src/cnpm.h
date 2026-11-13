@@ -1,10 +1,35 @@
 #pragma once
 
+#include <filesystem>
 static std::string sslCertificationLocation{};
 static std::string username{};
 static std::string passphrase{};
 
 #define UNUSED(x) (void)(x)
+
+static std::filesystem::path resolve_self_path(const char* argv0) {
+    std::filesystem::path p(argv0);
+
+    // Case 1: Invoked with a path (e.g., "./cnpm", "../build/cnpm", "/usr/local/bin/cnpm")
+    if (p.has_parent_path()) {
+        return std::filesystem::weakly_canonical(p);
+    }
+
+    // Case 2: Invoked by bare name ("cnpm") via PATH -> search PATH once at startup
+    if (const char* path_env = std::getenv("PATH")) {
+        std::stringstream ss(path_env);
+        std::string dir;
+        while (std::getline(ss, dir, ':')) { // Use ';' on _WIN32
+            auto candidate = std::filesystem::path(dir) / p;
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(candidate, ec)) {
+                return std::filesystem::weakly_canonical(candidate, ec);
+            }
+        }
+    }
+
+    return std::filesystem::weakly_canonical(p);
+};
 
 static void replace(std::string& s, std::string ov, std::string nv){
 

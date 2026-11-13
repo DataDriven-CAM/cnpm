@@ -16,6 +16,8 @@
 
 namespace sylvanmats::npm::async {
     class SubprocessSpawner {
+        private:
+        bool quiet_mode=false;
         public:
         SubprocessSpawner() = default;
         SubprocessSpawner(const SubprocessSpawner& orig) =  delete;
@@ -65,11 +67,13 @@ namespace sylvanmats::npm::async {
             // 2. POSIX Execution Loop (Linux/macOS)
             pid_t pid = fork();
             if (pid == 0) {
-                int dev_null_fd = open("/dev/null", O_WRONLY);
-                if (dev_null_fd >= 0) {
-                    dup2(dev_null_fd, STDOUT_FILENO); // Overwrite stdout (1) -> black hole
-                    dup2(dev_null_fd, STDERR_FILENO); // Overwrite stderr (2) -> black hole
-                    close(dev_null_fd);               // Clean up our temporary descriptor copy
+                if (quiet_mode) {
+                    int dev_null_fd = open("/dev/null", O_WRONLY);
+                    if (dev_null_fd >= 0) {
+                        dup2(dev_null_fd, STDOUT_FILENO); // Overwrite stdout (1) -> black hole
+                        dup2(dev_null_fd, STDERR_FILENO); // Overwrite stderr (2) -> black hole
+                        close(dev_null_fd);               // Clean up our temporary descriptor copy
+                    }
                 }
                 // Child Process: Build raw char* array matching execvp boundaries
                 std::vector<char*> c_args;
@@ -79,10 +83,17 @@ namespace sylvanmats::npm::async {
                 }
                 c_args.push_back(nullptr);
 
-                std::vector<std::string> env_strings = {
-                    "PATH=/usr/bin:/bin",
-                    "HOME=" + std::string(getenv("HOME") ? getenv("HOME") : "")
-                };
+                std::filesystem::path self_dir = std::filesystem::canonical("/proc/self/exe").parent_path();
+                const char* host_path = std::getenv("PATH");
+                std::string new_path = "PATH=" + self_dir.string() + (host_path ? std::string(":") + host_path : ":/usr/local/bin:/usr/bin:/bin");
+                std::vector<std::string> env_strings;
+                for (char** env = environ; *env != nullptr; ++env) {
+                    std::string entry(*env);
+                    if (!entry.starts_with("PATH=")) {
+                        env_strings.push_back(std::move(entry));
+                    }
+                }
+                env_strings.push_back(std::move(new_path));
                 
                 std::vector<char*> c_env;
                 for (auto& env_str : env_strings) {

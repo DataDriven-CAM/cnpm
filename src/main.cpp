@@ -33,6 +33,7 @@
 
 int main(int argc, char** argv, char **envp) {
     try{
+        std::filesystem::path execPath=resolve_self_path(argv[0]);
         std::string home=(std::getenv("HOME")!=nullptr) ? std::getenv("HOME") : "c:/Users/Roger";
         std::string cnpmHome=(std::getenv("CNPM_HOME")!=nullptr) ?std::getenv("CNPM_HOME") : ".";
         CLI::App app{"C++ dependency manager"};
@@ -162,7 +163,7 @@ int main(int argc, char** argv, char **envp) {
         for(std::filesystem::path& packagePath : packages){
             std::filesystem::path modulePath=currentDirectory/moduleDirectory;
             if(!std::filesystem::exists(modulePath))std::filesystem::create_directories(modulePath);
-            std::string moduleStrPath=modulePath.string();
+            std::string moduleStrPath=modulePath.native_encoded_string();
             sylvanmats::io::json::Binder jsonBinder;
             if(init && !std::filesystem::exists(packagePath)){
                 sylvanmats::npm::Initialization initialization;
