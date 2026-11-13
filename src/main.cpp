@@ -11,6 +11,7 @@
 #include <functional>
 #include <regex>
 #include <ranges>
+#include <thread>
 #include <execution>
 #include <algorithm>
 #include <iterator>
@@ -24,6 +25,8 @@
 #include "npm/Outdated.h"
 #include "npm/Snap.h"
 #include "io/json/Binder.h"
+
+#include "npm/async/SubprocessSpawner.h"
 
 #include <typeinfo>
 #include <typeindex>
@@ -208,7 +211,7 @@ int main(int argc, char** argv, char **envp) {
             }
             else if(link){
                 std::filesystem::path localPath=packageName;
-                std::string moduleName=localPath.filename().string();
+                std::string moduleName=localPath.filename().native_encoded_string();
                 std::filesystem::path localLinkPath="./"+moduleDirectory+"/"+moduleName;
                 if(!std::filesystem::exists(localLinkPath) && std::filesystem::exists(localPath)){
                     std::filesystem::path backPath="../";
@@ -248,14 +251,14 @@ int main(int argc, char** argv, char **envp) {
                     if(std::filesystem::exists(packagePath)){
                         packagePath=std::filesystem::canonical(packagePath);
                         if(packagePath.has_parent_path()){
-                            std::cout<<packagePath.parent_path().string()<<std::endl;
+                            std::cout<<packagePath.parent_path().display_string()<<std::endl;
                             found=true;
                         }
                     }
                     else if(std::filesystem::exists(modulePath)){
                         modulePath=std::filesystem::canonical(modulePath);
                         if(modulePath.has_parent_path()){
-                            std::cout<<modulePath.parent_path().string()<<std::endl;
+                            std::cout<<modulePath.parent_path().display_string()<<std::endl;
                             found=true;
                         }
                     }
@@ -305,7 +308,14 @@ int main(int argc, char** argv, char **envp) {
                                 std::string command{*pVal};
                                 replace(command, "\\\"", "\"");
                                 std::cout<<"\ttest : " << command << std::endl;
-                                int status=system(command.c_str());
+                                int status=-1;
+                                {
+                                std::jthread worker([&] {
+                                    sylvanmats::npm::async::SubprocessSpawner spawner;
+                                    status = spawner("bash", {"-c", command});//, workspace_dir);
+                                });
+                                }
+                                // int status=system(command.c_str());
                                 std::cout<<"\t"<<key << " : " << status << std::endl;
                             }
                         }
@@ -326,7 +336,14 @@ int main(int argc, char** argv, char **envp) {
                             std::cout<<"\t"<<o << " : " << command << std::endl;
                             replace(command, "\\\"", "\"");
         //                    std::cout<< "command : " << command << std::endl;
-                            int status=system(command.c_str());
+                            int status=-1;
+                            {
+                            std::jthread worker([&] {
+                                sylvanmats::npm::async::SubprocessSpawner spawner;
+                                status = spawner("bash", {"-c", command});//, workspace_dir);
+                            });
+                            }
+                            // int status=system(command.c_str());
                             std::cout<<"\t"<<o << " : " << status << std::endl;
                         }
                     }
