@@ -9,6 +9,7 @@
 #endif
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #endif

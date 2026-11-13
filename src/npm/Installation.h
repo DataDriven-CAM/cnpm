@@ -21,6 +21,7 @@ namespace sylvanmats::npm{
         std::string rootModuleDirectory;
         size_t timeout;
         sylvanmats::npm::graphs::Relational& relationalGraph;
+        std::string agent;
         std::string moduleDirectory;
         std::string home;
         std::string cnpmHome;
@@ -28,7 +29,7 @@ namespace sylvanmats::npm{
         size_t current_source=0;
     public:
         Installation() = delete;
-        Installation(std::string& rootModuleDirectory, size_t timeout, sylvanmats::npm::graphs::Relational& relationalGraph);
+        Installation(std::string& rootModuleDirectory, size_t timeout, sylvanmats::npm::graphs::Relational& relationalGraph, std::string& agent);
         Installation(const Installation& orig) =  delete;
         virtual ~Installation() = default;
     public:

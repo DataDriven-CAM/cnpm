@@ -38,6 +38,7 @@ int main(int argc, char** argv, char **envp) {
         std::vector<std::string> positional;
         std::string packageName;
         std::string filter;
+        std::string workspaces;
         //app.set_help_flag("-h,--help", "Print this help message and exit");
         //app.set_help_all_flag("--help-all", "Expand all help");
         app.get_formatter()->column_width(25);
@@ -64,10 +65,12 @@ int main(int argc, char** argv, char **envp) {
         prefix.add_flag("-g,--global", global, "Display global prefix'");
         CLI::App &test = *app.add_subcommand("test", R"(Runs a package's "test" script, if one was provided)")->alias("t");
         test.add_flag("--filter", filter, "Filter packages");
+        test.add_flag("-w,--ws,--workspaces", filter, "Run each workspace's test script");
         CLI::App &install_test = *app.add_subcommand("install-test", R"(Runs a cnpm install followed immediately by a cnpm test)")->alias("it");
         app.set_config("--config", cnpmHome+"/config.toml", "Read a toml file");
         app.add_option("module-directory")->group("");
         app.add_option("timeout")->group("");
+        app.add_option("agent")->group("");
         CLI::App &security = *app.add_subcommand("security", "Security properties in config file");
         security.add_option("ssl-certification-location", sslCertificationLocation, "ssl certification location");
         security.add_option("username", username, "git user name");
@@ -79,6 +82,7 @@ int main(int argc, char** argv, char **envp) {
 
         std::string moduleDirectory=(app.count("module-directory"))? app.get_option("module-directory")->as<std::string>(): "cpp_modules";
         size_t timeout=(app.count("timeout"))? app.get_option("timeout")->as<size_t>(): 240;
+        std::string agent=(app.count("agent"))? app.get_option("agent")->as<std::string>(): "";
         username=(app.got_subcommand("security") && security.count("username"))? security.get_option("username")->as<std::string>(): "anonymous";
         passphrase=(app.got_subcommand("security") && security.count("passphrase"))? security.get_option("passphrase")->as<std::string>(): "";
         for(auto& o : positional | std::views::filter([](std::string& s){return s.ends_with(".json");}))
@@ -91,25 +95,25 @@ int main(int argc, char** argv, char **envp) {
         std::vector<std::filesystem::path> packages;
         sylvanmats::io::json::Path monorepoWorkspaces;//="workspaces/*"_jp;
         monorepoWorkspaces["workspaces"]["*"];
-        std::vector<std::string_view> workspaces;
+        std::vector<std::string_view> workspaceList;
         std::filesystem::path packageRootPath=filename;
         sylvanmats::io::json::Binder jsonRootBinder;
         if(std::filesystem::exists(packageRootPath)){
             std::ifstream is(packageRootPath);
             std::string jsonContent((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
             jsonRootBinder(jsonContent);
-            jsonRootBinder(monorepoWorkspaces, [&workspaces](const sylvanmats::io::json::JsonValue& v){
+            jsonRootBinder(monorepoWorkspaces, [&workspaceList](const sylvanmats::io::json::JsonValue& v){
                 if(auto pVal = std::get_if<std::string_view>(&v)) {
-                    workspaces.push_back(*pVal);
+                    workspaceList.push_back(*pVal);
                 }
             });
         }
-        if(workspaces.size()>0){
+        if(workspaceList.size()>0){
             std::cout<<"workspaces: "<<std::endl;
-            for(auto& w : workspaces){
+            for(auto& w : workspaceList){
                 std::cout<<"\t"<<w<<std::endl;
             }
-            for(auto& w : workspaces){
+            for(auto& w : workspaceList){
                 std::cout<<"installing workspace "<<w<<std::endl;
                 sylvanmats::io::json::Path jp;
                 jp["dependencies"];
@@ -153,181 +157,181 @@ int main(int argc, char** argv, char **envp) {
         std::filesystem::path currentDirectory=std::filesystem::current_path();
         currentDirectory=std::filesystem::canonical(currentDirectory);
         for(std::filesystem::path& packagePath : packages){
-        std::filesystem::path modulePath=currentDirectory/moduleDirectory;
-        if(!std::filesystem::exists(modulePath))std::filesystem::create_directories(modulePath);
-        std::string moduleStrPath=modulePath.string();
-        sylvanmats::io::json::Binder jsonBinder;
-        if(init && !std::filesystem::exists(packagePath)){
-            sylvanmats::npm::Initialization initialization;
-            initialization(packageName, jsonBinder);
-            std::ofstream o(filename.c_str());
-            o << std::setw(4) << jsonBinder;
-            o.close();
-        }
-        else if(std::filesystem::exists(packagePath)){
-            std::ifstream is(packagePath);
-            std::string jsonContent((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
-            jsonBinder(jsonContent);
-        }
- 
-        bool updateit=false;
-        if(add){
-            sylvanmats::npm::Addition addition;
-            sylvanmats::io::json::Path jp=Root();
-            (dev) ? jp["devDependencies"] : jp["dependencies"];
-            if(addition(jsonBinder, jp, packageName)){
-                //filename="test-"+filename;
-                std::ofstream o(filename.c_str());
-                o << std::setw(4) << jsonBinder;
-                updateit=true;
-            }
-        }
-        else if(rebuild){
-            sylvanmats::npm::Remodeler remodeler;
-            sylvanmats::io::json::Path jp=(dev) ? "devDependencies" :"dependencies";
-            if(remodeler(jsonBinder, jp, packageName)){
-                //filename="test-"+filename;
-                std::ofstream o(filename.c_str());
-                o << std::setw(4) << jsonBinder;
-                //updateit=true;
-            }
-        }
-        else if(remove){
-            sylvanmats::npm::Removal removal;
-            sylvanmats::io::json::Path jp=(dev) ? "devDependencies" :"dependencies";
-            if(removal(jsonBinder, jp, packageName)){
-                //filename="test-"+filename;
-                std::ofstream o(filename.c_str());
-                o << std::setw(4) << jsonBinder;
-                updateit=true;
-            }
-        }
-        else if(link){
-            std::filesystem::path localPath=packageName;
-            std::string moduleName=localPath.filename().string();
-            std::filesystem::path localLinkPath="./"+moduleDirectory+"/"+moduleName;
-            if(!std::filesystem::exists(localLinkPath) && std::filesystem::exists(localPath)){
-                std::filesystem::path backPath="../";
-                if(localPath.is_relative())
-                    std::filesystem::create_directory_symlink(backPath/localPath, localLinkPath);
-                else
-                    std::filesystem::create_directory_symlink(localPath, localLinkPath);
-            }
-            else if(!std::filesystem::exists(localPath))std::cout<<localPath<<" doesn't exist."<<std::endl;
-        }
-        else if(outdated){
-            sylvanmats::npm::Outdated outdated;
-            sylvanmats::io::json::Path jp;
-            jp["dependencies"];
-            outdated(jsonBinder, jp);
-            sylvanmats::io::json::Path jp2;
-            jp2["devDependencies"];
-            outdated(jsonBinder, jp2);
-        }
-        else if(prefix && global){
-#if __linux__
-            std::filesystem::path selfPath="/proc/self/exe";
-            std::filesystem::path appDirectory=std::filesystem::read_symlink(selfPath);
-            if(appDirectory.has_parent_path())appDirectory=appDirectory.parent_path();
-            std::cout<<" "<<appDirectory<<std::endl;
-#endif
-        }
-        else if(prefix){
-            std::filesystem::path currentDirectory=std::filesystem::current_path();
-            currentDirectory=std::filesystem::canonical(currentDirectory);
-            bool found=false;
-            while(!found && currentDirectory.has_parent_path()){
-            
-            std::filesystem::path packagePath=currentDirectory/filename;
             std::filesystem::path modulePath=currentDirectory/moduleDirectory;
-            if(std::filesystem::exists(packagePath) || std::filesystem::exists(modulePath)){
-                if(std::filesystem::exists(packagePath)){
-                    packagePath=std::filesystem::canonical(packagePath);
-                    if(packagePath.has_parent_path()){
-                        std::cout<<packagePath.parent_path().string()<<std::endl;
-                        found=true;
-                    }
-                }
-                else if(std::filesystem::exists(modulePath)){
-                    modulePath=std::filesystem::canonical(modulePath);
-                    if(modulePath.has_parent_path()){
-                        std::cout<<modulePath.parent_path().string()<<std::endl;
-                        found=true;
-                    }
-                }
-            }
-            if(!found)currentDirectory=currentDirectory.parent_path();
-            }
-        }
-        else if(snap){
-            sylvanmats::npm::Snap snap(moduleDirectory);
-            if(snap(jsonBinder, [](std::string& yamlContent){
-                std::string yamlName="snapcraft.yaml";
-                std::ofstream o(yamlName.c_str());
-                o << std::setw(4) << yamlContent;
+            if(!std::filesystem::exists(modulePath))std::filesystem::create_directories(modulePath);
+            std::string moduleStrPath=modulePath.string();
+            sylvanmats::io::json::Binder jsonBinder;
+            if(init && !std::filesystem::exists(packagePath)){
+                sylvanmats::npm::Initialization initialization;
+                initialization(packageName, jsonBinder);
+                std::ofstream o(filename.c_str());
+                o << std::setw(4) << jsonBinder;
                 o.close();
-            })){
             }
-        }
-
-        if(install || install_test || updateit){
-                sylvanmats::io::json::Path jpName;
-                jpName["name"];
-                jsonBinder(jpName, [&relationalGraph](const sylvanmats::io::json::JsonValue& v){
-                    if(auto pVal = std::get_if<std::string_view>(&v)) {
-                        std::cout<<"\tname? "<<*pVal<<std::endl;
-                        relationalGraph(sylvanmats::npm::graphs::project_properties{*pVal, std::string{}, "", "", "", "", "", true, false});
-                    }
-                });
-                sylvanmats::npm::Installation installation(moduleStrPath, timeout, relationalGraph);
-                installation(jsonBinder);
-            std::ofstream o("relationalGraph.json");
-            o<<relationalGraph;
-            o.close();
-        }
-        if(test || install_test){
-            if(!filter.empty()){
+            else if(std::filesystem::exists(packagePath)){
+                std::ifstream is(packagePath);
+                std::string jsonContent((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
+                jsonBinder(jsonContent);
             }
-            {
-                std::filesystem::path pushDir = std::filesystem::current_path();
-                if (packagePath.has_parent_path() && !packagePath.parent_path().empty()) {
-                    std::filesystem::current_path(packagePath.parent_path());
+    
+            bool updateit=false;
+            if(add){
+                sylvanmats::npm::Addition addition;
+                sylvanmats::io::json::Path jp=Root();
+                (dev) ? jp["devDependencies"] : jp["dependencies"];
+                if(addition(jsonBinder, jp, packageName)){
+                    //filename="test-"+filename;
+                    std::ofstream o(filename.c_str());
+                    o << std::setw(4) << jsonBinder;
+                    updateit=true;
                 }
+            }
+            else if(rebuild){
+                sylvanmats::npm::Remodeler remodeler;
+                sylvanmats::io::json::Path jp=(dev) ? "devDependencies" :"dependencies";
+                if(remodeler(jsonBinder, jp, packageName)){
+                    //filename="test-"+filename;
+                    std::ofstream o(filename.c_str());
+                    o << std::setw(4) << jsonBinder;
+                    //updateit=true;
+                }
+            }
+            else if(remove){
+                sylvanmats::npm::Removal removal;
+                sylvanmats::io::json::Path jp=(dev) ? "devDependencies" :"dependencies";
+                if(removal(jsonBinder, jp, packageName)){
+                    //filename="test-"+filename;
+                    std::ofstream o(filename.c_str());
+                    o << std::setw(4) << jsonBinder;
+                    updateit=true;
+                }
+            }
+            else if(link){
+                std::filesystem::path localPath=packageName;
+                std::string moduleName=localPath.filename().string();
+                std::filesystem::path localLinkPath="./"+moduleDirectory+"/"+moduleName;
+                if(!std::filesystem::exists(localLinkPath) && std::filesystem::exists(localPath)){
+                    std::filesystem::path backPath="../";
+                    if(localPath.is_relative())
+                        std::filesystem::create_directory_symlink(backPath/localPath, localLinkPath);
+                    else
+                        std::filesystem::create_directory_symlink(localPath, localLinkPath);
+                }
+                else if(!std::filesystem::exists(localPath))std::cout<<localPath<<" doesn't exist."<<std::endl;
+            }
+            else if(outdated){
+                sylvanmats::npm::Outdated outdated;
+                sylvanmats::io::json::Path jp;
+                jp["dependencies"];
+                outdated(jsonBinder, jp);
+                sylvanmats::io::json::Path jp2;
+                jp2["devDependencies"];
+                outdated(jsonBinder, jp2);
+            }
+            else if(prefix && global){
+#if __linux__
+                std::filesystem::path selfPath="/proc/self/exe";
+                std::filesystem::path appDirectory=std::filesystem::read_symlink(selfPath);
+                if(appDirectory.has_parent_path())appDirectory=appDirectory.parent_path();
+                std::cout<<" "<<appDirectory<<std::endl;
+#endif
+            }
+            else if(prefix){
+                std::filesystem::path currentDirectory=std::filesystem::current_path();
+                currentDirectory=std::filesystem::canonical(currentDirectory);
+                bool found=false;
+                while(!found && currentDirectory.has_parent_path()){
+                
+                std::filesystem::path packagePath=currentDirectory/filename;
+                std::filesystem::path modulePath=currentDirectory/moduleDirectory;
+                if(std::filesystem::exists(packagePath) || std::filesystem::exists(modulePath)){
+                    if(std::filesystem::exists(packagePath)){
+                        packagePath=std::filesystem::canonical(packagePath);
+                        if(packagePath.has_parent_path()){
+                            std::cout<<packagePath.parent_path().string()<<std::endl;
+                            found=true;
+                        }
+                    }
+                    else if(std::filesystem::exists(modulePath)){
+                        modulePath=std::filesystem::canonical(modulePath);
+                        if(modulePath.has_parent_path()){
+                            std::cout<<modulePath.parent_path().string()<<std::endl;
+                            found=true;
+                        }
+                    }
+                }
+                if(!found)currentDirectory=currentDirectory.parent_path();
+                }
+            }
+            else if(snap){
+                sylvanmats::npm::Snap snap(moduleDirectory);
+                if(snap(jsonBinder, [](std::string& yamlContent){
+                    std::string yamlName="snapcraft.yaml";
+                    std::ofstream o(yamlName.c_str());
+                    o << std::setw(4) << yamlContent;
+                    o.close();
+                })){
+                }
+            }
+
+            if(install || install_test || updateit){
+                    sylvanmats::io::json::Path jpName;
+                    jpName["name"];
+                    jsonBinder(jpName, [&relationalGraph](const sylvanmats::io::json::JsonValue& v){
+                        if(auto pVal = std::get_if<std::string_view>(&v)) {
+                            std::cout<<"\tname? "<<*pVal<<std::endl;
+                            relationalGraph(sylvanmats::npm::graphs::project_properties{*pVal, std::string{}, "", "", "", "", "", true, false});
+                        }
+                    });
+                    sylvanmats::npm::Installation installation(moduleStrPath, timeout, relationalGraph, agent);
+                    installation(jsonBinder);
+                std::ofstream o("relationalGraph.json");
+                o<<relationalGraph;
+                o.close();
+            }
+            if(test || install_test){
+                if(!filter.empty()){
+                }
+                {
+                    std::filesystem::path pushDir = std::filesystem::current_path();
+                    if (packagePath.has_parent_path() && !packagePath.parent_path().empty()) {
+                        std::filesystem::current_path(packagePath.parent_path());
+                    }
+                    sylvanmats::io::json::Path jp;
+                    jp["scripts"];
+                    jsonBinder(jp, [](std::string_view key, const sylvanmats::io::json::JsonValue& val){
+                        if(key.compare("test")==0){
+                            if(auto pVal = std::get_if<std::string_view>(&val)) {
+                                std::string command{*pVal};
+                                replace(command, "\\\"", "\"");
+                                std::cout<<"\ttest : " << command << std::endl;
+                                int status=system(command.c_str());
+                                std::cout<<"\t"<<key << " : " << status << std::endl;
+                            }
+                        }
+                    });
+                    std::filesystem::current_path(pushDir);
+                }
+
+            }
+            for(auto& o : positional){
+                std::cout<<"pos scriptKeys: "<<o<<std::endl;
                 sylvanmats::io::json::Path jp;
                 jp["scripts"];
-                jsonBinder(jp, [](std::string_view key, const sylvanmats::io::json::JsonValue& val){
-                    if(key.compare("test")==0){
+                jsonBinder(jp, [&o](std::string_view key, const sylvanmats::io::json::JsonValue& val){
+                    if(o.compare(key)==0){
+                        std::cout<<"o "<<o<<" "<<key<<std::endl;
                         if(auto pVal = std::get_if<std::string_view>(&val)) {
                             std::string command{*pVal};
+                            std::cout<<"\t"<<o << " : " << command << std::endl;
                             replace(command, "\\\"", "\"");
-                            std::cout<<"\ttest : " << command << std::endl;
+        //                    std::cout<< "command : " << command << std::endl;
                             int status=system(command.c_str());
-                            std::cout<<"\t"<<key << " : " << status << std::endl;
+                            std::cout<<"\t"<<o << " : " << status << std::endl;
                         }
                     }
                 });
-                std::filesystem::current_path(pushDir);
             }
-
-        }
-        for(auto& o : positional){
-            std::cout<<"pos scriptKeys: "<<o<<std::endl;
-            sylvanmats::io::json::Path jp;
-            jp["scripts"];
-            jsonBinder(jp, [&o](std::string_view key, const sylvanmats::io::json::JsonValue& val){
-                if(o.compare(key)==0){
-                    std::cout<<"o "<<o<<" "<<key<<std::endl;
-                    if(auto pVal = std::get_if<std::string_view>(&val)) {
-                        std::string command{*pVal};
-                        std::cout<<"\t"<<o << " : " << command << std::endl;
-                        replace(command, "\\\"", "\"");
-    //                    std::cout<< "command : " << command << std::endl;
-                        int status=system(command.c_str());
-                        std::cout<<"\t"<<o << " : " << status << std::endl;
-                    }
-                }
-            });
-        }
         }
     }
     catch(std::filesystem::filesystem_error &e) {

@@ -25,7 +25,7 @@
 
 namespace sylvanmats::npm{
     
-    Installation::Installation(std::string& rootModuleDirectory, size_t timeout, sylvanmats::npm::graphs::Relational& relationalGraph) : rootModuleDirectory (rootModuleDirectory), timeout (timeout), relationalGraph (relationalGraph),
+    Installation::Installation(std::string& rootModuleDirectory, size_t timeout, sylvanmats::npm::graphs::Relational& relationalGraph, std::string& agent) : rootModuleDirectory (rootModuleDirectory), timeout (timeout), relationalGraph (relationalGraph),agent (agent),
          home ((std::getenv("HOME")!=nullptr) ?std::getenv("HOME") : "c:/Users/Roger"), cnpmHome ((std::getenv("CNPM_HOME")!=nullptr) ?std::getenv("CNPM_HOME") : ".") {
             size_t offset=rootModuleDirectory.find_last_of("/\\");
             moduleDirectory=(offset!=std::string::npos) ? rootModuleDirectory.substr(offset+1, rootModuleDirectory.length()-offset-1) : rootModuleDirectory;
