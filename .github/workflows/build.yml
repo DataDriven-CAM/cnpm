@@ -93,6 +93,12 @@ jobs:
         echo "Compiling main cnpm binary layout..."
         make -j$(nproc)
 
+    - name: Run Workspace Tests
+      env:
+        # Force the worker to build via g++ 
+        CC: gcc
+        CXX: g++
+      run: |
         # 6. ENHANCEMENT: Compile and execute the doctest unit test suite
         echo "============================================="
         echo "   Kicking off Doctest Regression Suite      "
