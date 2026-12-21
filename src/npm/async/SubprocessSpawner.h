@@ -25,7 +25,7 @@ namespace sylvanmats::npm::async {
         SubprocessSpawner& operator=(const SubprocessSpawner& other) = delete;
 
         // A fast, zero-dependency, platform-native process spawner
-        int operator()(const std::string& binary, const std::vector<std::string>& args) {
+        int operator()(const std::string& binary, const std::vector<std::string>& args, const std::filesystem::path& cwd = {}) {
         #if defined(_WIN32)
             // 1. Rebuild a safe, clean Windows command line string
             std::string command_line = "\"" + binary + "\"";
@@ -48,7 +48,9 @@ namespace sylvanmats::npm::async {
                     command_line.data(), 
                     nullptr, nullptr, FALSE, 
                     CREATE_NO_WINDOW, // Guarantees background isolation
-                    nullptr, nullptr, &si, &pi)) {
+                    nullptr,
+                    cwd.empty() ? nullptr : cwd.c_str(),
+                     &si, &pi)) {
                 return -1;
             }
 
@@ -67,6 +69,7 @@ namespace sylvanmats::npm::async {
             // 2. POSIX Execution Loop (Linux/macOS)
             pid_t pid = fork();
             if (pid == 0) {
+                if (!cwd.empty() && chdir(cwd.c_str()) != 0) _exit(127);
                 if (quiet_mode) {
                     int dev_null_fd = open("/dev/null", O_WRONLY);
                     if (dev_null_fd >= 0) {

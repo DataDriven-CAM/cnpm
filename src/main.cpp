@@ -233,12 +233,9 @@ int main(int argc, char** argv, char **envp) {
                 outdated(jsonBinder, jp2);
             }
             else if(prefix && global){
-#if __linux__
-                std::filesystem::path selfPath="/proc/self/exe";
-                std::filesystem::path appDirectory=std::filesystem::read_symlink(selfPath);
+                std::filesystem::path appDirectory=std::filesystem::read_symlink(execPath);
                 if(appDirectory.has_parent_path())appDirectory=appDirectory.parent_path();
                 std::cout<<" "<<appDirectory<<std::endl;
-#endif
             }
             else if(prefix){
                 std::filesystem::path currentDirectory=std::filesystem::current_path();
@@ -284,7 +281,7 @@ int main(int argc, char** argv, char **envp) {
                     jsonBinder(jpName, [&relationalGraph](const sylvanmats::io::json::JsonValue& v){
                         if(auto pVal = std::get_if<std::string_view>(&v)) {
                             std::cout<<"\tname? "<<*pVal<<std::endl;
-                            relationalGraph(sylvanmats::npm::graphs::project_properties{*pVal, std::string{}, "", "", "", "", "", true, false});
+                            relationalGraph(sylvanmats::npm::graphs::project_properties{.name=std::string(*pVal), .description="main project", .url="", .scope="", .module_name="", .branch="", .wildcard="", .already_have_it=true, .is_dev=false});
                         }
                     });
                     sylvanmats::npm::Installation installation(moduleStrPath, timeout, relationalGraph, agent);
@@ -292,18 +289,16 @@ int main(int argc, char** argv, char **envp) {
                 std::ofstream o("relationalGraph.json");
                 o<<relationalGraph;
                 o.close();
+
             }
             if(test || install_test){
                 if(!filter.empty()){
                 }
                 {
                     std::filesystem::path pushDir = std::filesystem::current_path();
-                    if (packagePath.has_parent_path() && !packagePath.parent_path().empty()) {
-                        std::filesystem::current_path(packagePath.parent_path());
-                    }
                     sylvanmats::io::json::Path jp;
                     jp["scripts"];
-                    jsonBinder(jp, [](std::string_view key, const sylvanmats::io::json::JsonValue& val){
+                    jsonBinder(jp, [&packagePath, &pushDir](std::string_view key, const sylvanmats::io::json::JsonValue& val){
                         if(key.compare("test")==0){
                             if(auto pVal = std::get_if<std::string_view>(&val)) {
                                 std::string command{*pVal};
@@ -313,7 +308,7 @@ int main(int argc, char** argv, char **envp) {
                                 {
                                 std::jthread worker([&] {
                                     sylvanmats::npm::async::SubprocessSpawner spawner;
-                                    status = spawner("bash", {"-c", command});//, workspace_dir);
+                                    status = spawner("bash", {"-c", command}, packagePath.parent_path());
                                 });
                                 }
                                 // int status=system(command.c_str());
@@ -341,7 +336,7 @@ int main(int argc, char** argv, char **envp) {
                             {
                             std::jthread worker([&] {
                                 sylvanmats::npm::async::SubprocessSpawner spawner;
-                                status = spawner("bash", {"-c", command});//, workspace_dir);
+                                status = spawner("bash", {"-c", command});
                             });
                             }
                             // int status=system(command.c_str());
@@ -350,6 +345,30 @@ int main(int argc, char** argv, char **envp) {
                     }
                 });
             }
+        }
+        if(relationalGraph.getNumberOfProjects()>0){
+        std::ofstream ofs("meta.mk");
+        ofs<<"INCLUDE_DIRS := ";
+        relationalGraph([&moduleDirectory, &ofs](size_t idx, std::string_view path){
+            std::filesystem::path localPath=moduleDirectory+"/"+path;
+            if(std::filesystem::exists(localPath) && std::filesystem::is_directory(localPath)){
+                for (auto&& [index, entry] : std::ranges::subrange(std::filesystem::directory_iterator(localPath), std::filesystem::directory_iterator()) | std::views::enumerate) {
+                    if(entry.is_directory()){
+                        std::filesystem::path includePath=entry.path()/"include";
+                        if(std::filesystem::exists(includePath)){
+                            std::cout << "\t\t" << includePath.display_string() << std::endl;
+                            if(index>0)ofs<<" \\\n\t";
+                            if(!path.empty())ofs<<path<<"/";
+                            ofs<<entry.path().filename().display_string()<<"/include";
+                        }
+                    }
+                }
+            }
+        });
+        ofs<<"\n\n";
+        ofs<<"INCLUDE_FLAGS := $(addprefix -I,$(INCLUDE_DIRS))\n";
+        ofs<<"\nCXXFLAGS += -std=c++26 $(INCLUDE_FLAGS)\n";
+        ofs.close();
         }
     }
     catch(std::filesystem::filesystem_error &e) {

@@ -7,15 +7,16 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-
+#include <ranges>
+#include <print>
 
 #include "graph/container/compressed_graph.hpp"
 
 namespace sylvanmats::npm::graphs {
 
     struct project_properties {
-        std::string_view name;
-        std::string_view description;
+        std::string name;
+        std::string description;
         std::string url;
         std::string scope;
         std::string module_name;
@@ -44,7 +45,7 @@ namespace sylvanmats::npm::graphs {
                     return p.name == vertex.name;
                 });
                 if (it == vertices.end())
-                    vertices.push_back(vertex);
+                    vertices.push_back(std::move(vertex));
             };
 
             void operator ()(size_t source, size_t target){
@@ -65,16 +66,24 @@ namespace sylvanmats::npm::graphs {
                 edges.push_back(std::make_tuple(source_index, target_index, 1));
             };
 
+            template <typename Callback>
+            requires std::invocable<Callback, size_t, std::string_view>
+            void operator ()(Callback&& cb){
+                for (auto&& [idx, v] : vertices | std::views::enumerate) {
+                    cb(idx, std::string_view(v.module_name));
+                }
+            };
             size_t getNumberOfProjects(){
                 return vertices.size();
-            }
+            };
+
             size_t getNumberOfRelations(){
                 return edges.size();
-            }
+            };
 
             project_properties& getProject(size_t index){
                 return vertices[index];
-            }
+            };
 
             std::vector<size_t> enqueueMissingDependencies(){
                 std::vector<size_t> missing;
@@ -84,7 +93,7 @@ namespace sylvanmats::npm::graphs {
                     }
                 }
                 return missing;
-            }
+            };
 
         public:
             friend std::ostream& operator<<(std::ostream& s, Relational& rg) {
@@ -98,30 +107,30 @@ namespace sylvanmats::npm::graphs {
     },
     "nodes": {
 )";
-    for (const auto& v : rg.vertices) {
-        s<<R"(      ")"<<std::distance(rg.vertices.begin(), std::find_if(rg.vertices.begin(), rg.vertices.end(), [&v](const project_properties& p){return p.name == v.name;}))<<R"(": {
-        "id": ")"<<v.name<<R"(",
-        "label": ")"<<v.name<<R"(",
+    for (auto&& [idx, v] : rg.vertices | std::views::enumerate) {
+        std::print(s, R"(      "{}": {{
+        "id": "{}",
+        "label": "{}",
         "type": "vertex type",
-        "metadata": {)";
-        s<<R"(
-          "develop": ")"<<(v.is_dev ? "true" : "false")<<R"(",
-          "already_have_it": ")"<<(v.already_have_it ? "true" : "false")<<R"(",
-          "user-defined": "values"
-        }
-    })" << (&v != &rg.vertices.back() ? "," : "")<<R"(
-)";
+        "metadata": {{
+          "develop": "){}",
+          "already_have_it": "{}",
+          "user-defined": {},
+          "path": "{}"
+        }}
+        }}{}
+)", idx, v.name, v.name, v.is_dev, v.already_have_it ? "true" : "false", "values", v.module_name, &v != &rg.vertices.back() ? "," : "");
     }
     s<<R"(    },
     "edges": [
       {
 )";
             for (const auto& e : rg.edges) {
-                s<<R"(      {
-        "source": ")"<<std::get<0>(e)<<R"(",
+                std::print(s, R"(      {{
+        "source": "{}",
         "relation": "depends on",
-        "target": ")"<<std::get<1>(e)<<R"("    }
-)"<<(&e != &rg.edges.back() ? "," : "");
+        "target": "{}"
+    }}{})", std::get<0>(e), std::get<1>(e), &e != &rg.edges.back() ? "," : "");
             }
             s<<R"(    ]
   }
